@@ -1,9 +1,10 @@
 """Score a checkpoint with the MD validator, one row of ensemble metrics per record.
 
-The data, model and trainer settings come from a training config, so the records,
-features, sampling and metrics are those of the run's validation. A training checkpoint
-is scored with its EMA weights, as in validation. The medians that validation logs are
-printed at the end.
+The checkpoint is given explicitly: the config's pretrained is the run's starting point,
+not its result. The data, model and trainer settings come from the training config, so
+the records, features, sampling and metrics are those of the run's validation. A
+training checkpoint is scored with its EMA weights, as in validation. The medians that
+validation logs are printed at the end.
 
 Another dataset is scored by overriding data.datasets.0.target_dir and
 data.datasets.0.split (a file with the ids to score). Any other config value can be
@@ -70,7 +71,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, help="Training config of the run.")
     parser.add_argument("--output", type=Path, required=True, help="Metrics csv.")
-    parser.add_argument("--checkpoint", help="Default: the config's pretrained.")
+    parser.add_argument("--checkpoint", required=True, help="The checkpoint to score.")
     args, overrides = parser.parse_known_args()
 
     _, cfg = load_config(args.config, overrides)
@@ -78,8 +79,7 @@ def main() -> None:
         torch.set_float32_matmul_precision(cfg.matmul_precision)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    checkpoint = args.checkpoint or cfg.pretrained
-    model = load_weights(checkpoint, cfg.model).to(device).eval()
+    model = load_weights(args.checkpoint, cfg.model).to(device).eval()
     sampler = model.structure_module
     print(
         f"Sampling {model.validation_args.diffusion_samples} structures per record, "
