@@ -31,11 +31,10 @@ def load_weights(checkpoint: str, model_args: dict) -> Boltz2:
     raw = torch.load(checkpoint, map_location="cpu", weights_only=False)
     ema = ema_state_dict(raw)
     if ema is not None:
-        # Unexpected keys belong to the modules the model drops, as in load_model
-        missing, _ = model.load_state_dict(ema, strict=False)
-        if missing:
-            msg = f"The EMA weights of {checkpoint} lack {len(missing)} parameters"
-            raise ValueError(msg)
+        # The EMA weights have the keys of the state dict, so after the checkpoint
+        # fixes of the model they replace exactly the weights that load_model loaded
+        model.on_load_checkpoint({"state_dict": ema})
+        model.load_state_dict(ema, strict=False)
     weights = "EMA weights" if ema is not None else "state dict"
     print(f"Scoring the {weights} of {checkpoint}")
     return model
