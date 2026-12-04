@@ -8,19 +8,18 @@ so that it can be used as ``pretrained`` to start a new run, or for inference.
 
 import argparse
 from pathlib import Path
+from typing import Optional
 
 import torch
 
 _RUN_STATE = ("optimizer_states", "lr_schedulers", "callbacks", "ema", "loops")
 
 
-def export_ema(src: Path, dst: Path) -> None:
-    """Write a copy of the checkpoint `src` whose state dict is its EMA weights."""
-    checkpoint = torch.load(src, map_location="cpu", weights_only=False)
+def ema_state_dict(checkpoint: dict) -> Optional[dict[str, torch.Tensor]]:
+    """Get the EMA weights of a checkpoint as a state dict, None if it has none."""
     ema_weights = checkpoint.get("callbacks", {}).get("EMA", {}).get("ema_weights")
     if ema_weights is None:
-        msg = f"No EMA weights in {src}, was the run trained with ema: true?"
-        raise ValueError(msg)
+        return None
 
     state_dict = checkpoint["state_dict"]
     if ema_weights.keys() != state_dict.keys():
@@ -33,10 +32,18 @@ def export_ema(src: Path, dst: Path) -> None:
         if v.is_floating_point()
     )
     print(f"Largest difference between the EMA and the raw weights: {difference:.3g}")
+    return {key: ema_weights[key].to(value.dtype) for key, value in state_dict.items()}
 
-    checkpoint["state_dict"] = {
-        key: ema_weights[key].to(value.dtype) for key, value in state_dict.items()
-    }
+
+def export_ema(src: Path, dst: Path) -> None:
+    """Write a copy of the checkpoint `src` whose state dict is its EMA weights."""
+    checkpoint = torch.load(src, map_location="cpu", weights_only=False)
+    state_dict = ema_state_dict(checkpoint)
+    if state_dict is None:
+        msg = f"No EMA weights in {src}, was the run trained with ema: true?"
+        raise ValueError(msg)
+
+    checkpoint["state_dict"] = state_dict
     for key in _RUN_STATE:
         checkpoint.pop(key, None)
     torch.save(checkpoint, dst)

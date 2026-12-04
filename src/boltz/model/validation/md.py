@@ -151,6 +151,31 @@ class MDValidator(nn.Module):
 
     def _process_ensemble(self, batch: dict[str, Tensor], samples: Tensor) -> None:
         """Accumulate the ensemble metrics of the sampled structures against all MD frames."""
+        values, record_type = self.score_record(batch, samples)
+        # The metric states follow the module to the accelerator, so the updates must too
+        device = self.record_type_codes.device
+        for name, value in values.items():
+            self.ensemble_metrics[name].update(torch.tensor(value, device=device))
+        self.record_type_codes.update(torch.tensor(RECORD_TYPES.index(record_type), device=device))
+
+    def score_record(
+        self, batch: dict[str, Tensor], samples: Tensor
+    ) -> tuple[dict[str, float], str]:
+        """Score the sampled structures of one record against all its MD frames.
+
+        Parameters
+        ----------
+        batch : dict[str, Tensor]
+            The input features of the record.
+        samples : Tensor
+            (n, N, 3) the sampled structures on the padded atoms.
+
+        Returns
+        -------
+        tuple[dict[str, float], str]
+            The ensemble metrics (NaN where undefined) and the record type.
+
+        """
         frame_idx = batch["ensemble_ref_idxs"][0].cpu()
         if not torch.equal(frame_idx, torch.arange(len(frame_idx))):
             msg = (
@@ -180,11 +205,7 @@ class MDValidator(nn.Module):
             system,
             self.params,
         )
-        # The metric states follow the module to the accelerator, so the updates must too
-        device = self.record_type_codes.device
-        for name, value in values.items():
-            self.ensemble_metrics[name].update(torch.tensor(value, device=device))
-        self.record_type_codes.update(torch.tensor(RECORD_TYPES.index(record_type), device=device))
+        return values, record_type
 
     def _process_heads(
         self, model: nn.Module, batch: dict[str, Tensor], out: dict[str, Tensor]

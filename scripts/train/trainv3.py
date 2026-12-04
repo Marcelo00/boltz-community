@@ -109,6 +109,28 @@ def save_config_to_wandb(logger: WandbLogger, raw_config: omegaconf.DictConfig) 
     logger.experiment.save(str(config_path))
 
 
+def load_config(path: str, args: list[str]) -> tuple[omegaconf.DictConfig, TrainConfig]:
+    """Load a yaml configuration with command line overrides.
+
+    Parameters
+    ----------
+    path : str
+        The input yaml configuration.
+    args : list[str]
+        Any command line overrides.
+
+    Returns
+    -------
+    tuple[omegaconf.DictConfig, TrainConfig]
+        The merged raw configuration and the instantiated one.
+
+    """
+    raw_config = omegaconf.OmegaConf.merge(
+        omegaconf.OmegaConf.load(path), omegaconf.OmegaConf.from_dotlist(args)
+    )
+    return raw_config, TrainConfig(**hydra.utils.instantiate(raw_config))
+
+
 def train(raw_config: str, args: list[str]) -> None:
     """Run training.
 
@@ -120,12 +142,7 @@ def train(raw_config: str, args: list[str]) -> None:
         Any command line overrides.
 
     """
-    raw_config = omegaconf.OmegaConf.load(raw_config)
-    args = omegaconf.OmegaConf.from_dotlist(args)
-    raw_config = omegaconf.OmegaConf.merge(raw_config, args)
-
-    cfg = hydra.utils.instantiate(raw_config)
-    cfg = TrainConfig(**cfg)
+    raw_config, cfg = load_config(raw_config, args)
 
     if cfg.matmul_precision is not None:
         torch.set_float32_matmul_precision(cfg.matmul_precision)
